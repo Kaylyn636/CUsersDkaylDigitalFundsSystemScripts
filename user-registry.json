@@ -1,0 +1,93 @@
+﻿{
+	"apiVersion": "1.0.0",
+	"users": [
+		{
+			"email": "mint@wvcc.io",
+			"name": "MintBot",
+			"walletID": "WCC-MINT-001",
+			"role": "system",
+			"status": "active",
+			"permissions": [ "mint", "send", "spend", "log" ]
+		}
+	]
+}
+
+# Load-UserRegistry.ps1
+param (
+    [string]$RegistryPath = ".\user-registry.json",
+    [string]$LogPath = ".\logs\user-registry-errors.log",
+    [string]$ExpectedVersion = "1.0.0"
+)
+
+function Validate-User {
+    param ($user, $index)
+
+    $errors = @()
+
+    if (-not $user.email)     { $errors += "[$index] Missing 'email'" }
+    if (-not $user.name)      { $errors += "[$index] Missing 'name'" }
+    if (-not $user.walletID)  { $errors += "[$index] Missing 'walletID'" }
+
+    if ($user.permissions) {
+        foreach ($perm in $user.permissions) {
+            if ($perm -notin @("mint", "send", "spend", "log")) {
+                $errors += "[$index] Invalid permission: '$perm'"
+            }
+        }
+    }
+
+    return $errors
+}
+
+function Load-UserRegistry {
+    if (-not (Test-Path $RegistryPath)) {
+        Write-Error "Registry file not found: $RegistryPath"
+        return
+    }
+
+    try {
+        $json = Get-Content $RegistryPath -Raw | ConvertFrom-Json
+    } catch {
+        Write-Error "Invalid JSON format in $RegistryPath"
+        return
+    }
+
+    if (-not $json.apiVersion) {
+        Write-Warning "Missing 'apiVersion' field."
+    } elseif ($json.apiVersion -ne $ExpectedVersion) {
+        Write-Warning "Version mismatch: expected $ExpectedVersion, found $($json.apiVersion)"
+    }
+
+    if (-not $json.users) {
+        Write-Error "Missing 'users' array in registry."
+        return
+    }
+
+    $seen = @{}
+    $allErrors = @()
+
+    for ($i = 0; $i -lt $json.users.Count; $i++) {
+        $user = $json.users[$i]
+        $errors = Validate-User -user $user -index $i
+        $allErrors += $errors
+
+        $key = "$($user.email)-$($user.walletID)"
+        if ($seen.ContainsKey($key)) {
+            $allErrors += "[$i] Duplicate entry for $key"
+        } else {
+            $seen[$key] = $true
+        }
+    }
+
+    if ($allErrors.Count -gt 0) {
+        $allErrors | Out-File $LogPath -Encoding UTF8
+        Write-Warning "Validation failed. See log: $LogPath"
+    } else {
+        Write-Host "✅ Registry loaded and validated successfully."
+    }
+
+    return $json
+}
+
+# Run the loader
+Load-UserRegistry
