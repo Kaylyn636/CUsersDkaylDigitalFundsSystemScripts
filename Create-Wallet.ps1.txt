@@ -1,0 +1,319 @@
+src/main/java/com/bitcoinwallet/
+├── BitcoinWalletApplication.java
+├── controller/
+│   ├── WalletController.java
+│   └── TransactionController.java
+├── service/
+│   ├── WalletService.java
+│   └── TransactionService.java
+├── model/
+│   ├── Wallet.java
+│   ├── Transaction.java
+│   └── dto/
+│       ├── CreateWalletRequest.java
+│       └── WalletResponse.java
+└── config/
+    └── CorsConfig.java
+1. Main Application
+@SpringBootApplication
+public class BitcoinWalletApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(BitcoinWalletApplication.class, args);
+    }
+}
+2. Model Classes
+// Wallet.java
+@Entity
+@Table(name = "wallets")
+public class Wallet {
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private String id;
+    
+    private String name;
+    private String address;
+    private String privateKey;
+    private String publicKey;
+    private BigDecimal balance;
+    private String network;
+    private String walletType;
+    private boolean isActive;
+    
+    @CreationTimestamp
+    private LocalDateTime createdDate;
+    
+    @UpdateTimestamp
+    private LocalDateTime updatedDate;
+    
+    private String createdBy;
+    
+    // Constructors, getters, setters
+}
+
+// Transaction.java
+@Entity
+@Table(name = "transactions")
+public class Transaction {
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    private String id;
+    
+    private String walletId;
+    private String txHash;
+    private String type; // "received" or "sent"
+    private BigDecimal amount;
+    private BigDecimal fee;
+    private String fromAddress;
+    private String toAddress;
+    private Integer confirmations;
+    private String status; // "pending", "confirmed", "failed"
+    private LocalDateTime timestamp;
+    
+    @CreationTimestamp
+    private LocalDateTime createdDate;
+    
+    // Constructors, getters, setters
+}
+3. DTOs
+// CreateWalletRequest.java
+public class CreateWalletRequest {
+    private String name;
+    private String network;
+    private String walletType;
+    private String importedPrivateKey; // Optional for imported wallets
+    
+    // Getters, setters
+}
+
+// WalletResponse.java
+public class WalletResponse {
+    private String id;
+    private String name;
+    private String address;
+    private String privateKey;
+    private String publicKey;
+    private BigDecimal balance;
+    private String network;
+    private String walletType;
+    private boolean isActive;
+    private LocalDateTime createdDate;
+    
+    // Getters, setters
+}
+4. Wallet Controller
+@RestController
+@RequestMapping("/api/wallets")
+@CrossOrigin(origins = "*")
+public class WalletController {
+    
+    @Autowired
+    private WalletService walletService;
+    
+    // GET /api/wallets - List all wallets (for Wallets page & Dashboard)
+    @GetMapping
+    public ResponseEntity<List<WalletResponse>> getAllWallets() {
+        List<WalletResponse> wallets = walletService.getAllWallets();
+        return ResponseEntity.ok(wallets);
+    }
+    
+    // GET /api/wallets/{id} - Get specific wallet
+    @GetMapping("/{id}")
+    public ResponseEntity<WalletResponse> getWallet(@PathVariable String id) {
+        WalletResponse wallet = walletService.getWalletById(id);
+        return ResponseEntity.ok(wallet);
+    }
+    
+    // POST /api/wallets - Create new wallet (for CreateWallet page)
+    @PostMapping
+    public ResponseEntity<WalletResponse> createWallet(@RequestBody CreateWalletRequest request) {
+        WalletResponse wallet = walletService.createWallet(request);
+        return ResponseEntity.ok(wallet);
+    }
+    
+    // PUT /api/wallets/{id}/balance - Update wallet balance
+    @PutMapping("/{id}/balance")
+    public ResponseEntity<WalletResponse> updateBalance(@PathVariable String id) {
+        WalletResponse wallet = walletService.updateWalletBalance(id);
+        return ResponseEntity.ok(wallet);
+    }
+    
+    // DELETE /api/wallets/{id} - Delete wallet
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteWallet(@PathVariable String id) {
+        walletService.deleteWallet(id);
+        return ResponseEntity.noContent().build();
+    }
+}
+5. Transaction Controller
+@RestController
+@RequestMapping("/api/transactions")
+@CrossOrigin(origins = "*")
+public class TransactionController {
+    
+    @Autowired
+    private TransactionService transactionService;
+    
+    // GET /api/transactions - Get recent transactions (for Dashboard)
+    @GetMapping
+    public ResponseEntity<List<Transaction>> getRecentTransactions(
+            @RequestParam(defaultValue = "10") int limit) {
+        List<Transaction> transactions = transactionService.getRecentTransactions(limit);
+        return ResponseEntity.ok(transactions);
+    }
+    
+    // GET /api/transactions/wallet/{walletId} - Get transactions for specific wallet
+    @GetMapping("/wallet/{walletId}")
+    public ResponseEntity<List<Transaction>> getWalletTransactions(@PathVariable String walletId) {
+        List<Transaction> transactions = transactionService.getTransactionsByWallet(walletId);
+        return ResponseEntity.ok(transactions);
+    }
+    
+    // POST /api/transactions/send - Send Bitcoin
+    @PostMapping("/send")
+    public ResponseEntity<Transaction> sendBitcoin(@RequestBody SendTransactionRequest request) {
+        Transaction transaction = transactionService.sendBitcoin(request);
+        return ResponseEntity.ok(transaction);
+    }
+}
+6. Wallet Service (Your BitcoinJ Logic)
+@Service
+public class WalletService {
+    
+    @Autowired
+    private WalletRepository walletRepository;
+    
+    public WalletResponse createWallet(CreateWalletRequest request) {
+        try {
+            // Use your existing BitcoinJ code here
+            NetworkParameters params = request.getNetwork().equals("mainnet") 
+                ? MainNetParams.get() 
+                : TestNet3Params.get();
+            
+            org.bitcoinj.wallet.Wallet bitcoinjWallet;
+            
+            if ("deterministic".equals(request.getWalletType())) {
+                // Your existing deterministic wallet creation code
+                bitcoinjWallet = org.bitcoinj.wallet.Wallet.createDeterministic(params, Script.ScriptType.P2PKH);
+            } else {
+                // Handle imported wallet
+                ECKey key = DumpedPrivateKey.fromBase58(params, request.getImportedPrivateKey()).getKey();
+                bitcoinjWallet = org.bitcoinj.wallet.Wallet.fromKeys(params, Arrays.asList(key));
+            }
+            
+            // Extract wallet details
+            String address = bitcoinjWallet.currentReceiveAddress().toString();
+            String privateKey = bitcoinjWallet.currentReceiveKey().getPrivateKeyAsWiF(params);
+            String publicKey = bitcoinjWallet.currentReceiveKey().getPublicKeyAsHex();
+            
+            // Save to database
+            Wallet wallet = new Wallet();
+            wallet.setName(request.getName());
+            wallet.setAddress(address);
+            wallet.setPrivateKey(privateKey);
+            wallet.setPublicKey(publicKey);
+            wallet.setBalance(BigDecimal.ZERO);
+            wallet.setNetwork(request.getNetwork());
+            wallet.setWalletType(request.getWalletType());
+            wallet.setActive(true);
+            wallet.setCreatedBy("user@example.com"); // Get from auth context
+            
+            Wallet savedWallet = walletRepository.save(wallet);
+            
+            return convertToResponse(savedWallet);
+            
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to create wallet: " + e.getMessage());
+        }
+    }
+    
+    public List<WalletResponse> getAllWallets() {
+        return walletRepository.findAllByOrderByUpdatedDateDesc()
+            .stream()
+            .map(this::convertToResponse)
+            .collect(Collectors.toList());
+    }
+    
+    public WalletResponse updateWalletBalance(String walletId) {
+        Wallet wallet = walletRepository.findById(walletId)
+            .orElseThrow(() -> new RuntimeException("Wallet not found"));
+            
+        // Use BitcoinJ to get actual balance from blockchain
+        try {
+            NetworkParameters params = wallet.getNetwork().equals("mainnet") 
+                ? MainNetParams.get() 
+                : TestNet3Params.get();
+                
+            // Connect to Bitcoin network and sync balance
+            // This is where you'd use your existing blockchain sync code
+            
+            BigDecimal newBalance = getBalanceFromBlockchain(wallet.getAddress(), params);
+            wallet.setBalance(newBalance);
+            
+            Wallet savedWallet = walletRepository.save(wallet);
+            return convertToResponse(savedWallet);
+            
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to update balance: " + e.getMessage());
+        }
+    }
+    
+    private BigDecimal getBalanceFromBlockchain(String address, NetworkParameters params) {
+        // Your existing BitcoinJ balance checking code
+        // This would connect to the blockchain and get the actual balance
+        return BigDecimal.ZERO; // Placeholder
+    }
+    
+    private WalletResponse convertToResponse(Wallet wallet) {
+        WalletResponse response = new WalletResponse();
+        response.setId(wallet.getId());
+        response.setName(wallet.getName());
+        response.setAddress(wallet.getAddress());
+        response.setPrivateKey(wallet.getPrivateKey());
+        response.setPublicKey(wallet.getPublicKey());
+        response.setBalance(wallet.getBalance());
+        response.setNetwork(wallet.getNetwork());
+        response.setWalletType(wallet.getWalletType());
+        response.setActive(wallet.isActive());
+        response.setCreatedDate(wallet.getCreatedDate());
+        return response;
+    }
+}
+7. CORS Configuration
+@Configuration
+@EnableWebSecurity
+public class CorsConfig {
+    
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOriginPatterns(Arrays.asList("*"));
+        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        configuration.setAllowedHeaders(Arrays.asList("*"));
+        configuration.setAllowCredentials(true);
+        
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", configuration);
+        return source;
+    }
+}
+8. Dependencies (pom.xml)
+<dependencies>
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-data-jpa</artifactId>
+    </dependency>
+    <dependency>
+        <groupId>org.bitcoinj</groupId>
+        <artifactId>bitcoinj-core</artifactId>
+        <version>0.16.2</version>
+    </dependency>
+    <dependency>
+        <groupId>com.h2database</groupId>
+        <artifactId>h2</artifactId>
+        <scope>runtime</scope>
+    </dependency>
+</dependencies>
